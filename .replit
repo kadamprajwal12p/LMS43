@@ -1,4 +1,4 @@
-modules = ["nodejs-20", "php-8.2", "web", "postgresql-16"]
+modules = ["nodejs-20", "php-8.2", "web"]
 [agent]
 expertMode = true
 integrations = ["replitmail:1.0.0", "resend:1.0.0"]
