@@ -3,6 +3,7 @@
 LicenseHub is an enterprise software license management system designed to track, monitor, and manage software licenses efficiently. It offers features like automated expiry notifications, multi-currency cost tracking, client management, and detailed reporting. The system aims to centralize software procurement, renewal cycles, and compliance tracking to streamline operations and enhance regulatory adherence, ultimately improving regulatory adherence and operational efficiency.
 
 ## Recent Updates (November 20, 2025)
+- **Fixed Purchased Quantity Tracking**: Added `purchased_quantity` column to `license_purchases` table to preserve original purchase amounts. When licenses are sold, only the `quantity` field decreases while `purchased_quantity` remains unchanged, allowing accurate tracking of original purchases.
 - Created localhost troubleshooting tools for database connection issues
 - Added `test_localhost_env.php` - Environment verification script for localhost setup
 - Added `check_database.php` - Database tables and data verification script
