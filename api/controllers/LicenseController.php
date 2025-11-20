@@ -153,10 +153,10 @@ class LicenseController {
             
             $sql = "INSERT INTO license_purchases (
                 id, client_id, user_id, tool_name, make, model, version, vendor,
-                purchase_date, expiration_date, quantity, cost_per_user,
+                purchase_date, expiration_date, quantity, purchased_quantity, cost_per_user,
                 total_cost, total_cost_inr, invoice_no, serial_no,
                 currency_code, original_amount, bill_path
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
             
             // Convert empty strings to NULL for unique fields to avoid duplicate key errors
             // Trim first, then check if empty to properly handle whitespace-only values
@@ -165,6 +165,9 @@ class LicenseController {
             
             $invoiceNoRaw = isset($input['invoice_no']) ? trim($input['invoice_no']) : '';
             $invoiceNo = ($invoiceNoRaw === '' || $invoiceNoRaw === null) ? null : $invoiceNoRaw;
+            
+            // Get the quantity value - purchased_quantity will be set to this initial value
+            $quantity = $input['quantity'] ?? 1;
             
             $stmt = $this->conn->prepare($sql);
             $stmt->execute([
@@ -178,7 +181,8 @@ class LicenseController {
                 $input['vendor'] ?? '',
                 $input['purchase_date'] ?? null,
                 $input['expiration_date'] ?? null,
-                $input['quantity'] ?? 1,
+                $quantity,
+                $quantity,
                 $input['cost_per_user'] ?? 0,
                 $input['total_cost'] ?? 0,
                 $input['total_cost_inr'] ?? 0,
