@@ -7,28 +7,25 @@ ini_set('display_errors', 0);
 error_reporting(E_ALL);
 
 class Database {
-    // Automatically detect environment for flexible deployment
+    // MySQL ONLY Configuration
     private $host;
     private $port;
     private $db_name;
     private $username;
     private $password;
-    private $is_postgres = false;
     public $conn;
 
     public function __construct() {
-        // MYSQL ONLY - Default Configuration
-        $this->host = getenv('MYSQL_HOST');
-        $this->port = getenv('MYSQL_PORT') ?: "3306";
+        // Load MySQL credentials from environment variables
+        $this->host = getenv('MYSQL_HOST') ?: 'localhost';
+        $this->port = getenv('MYSQL_PORT') ?: '3306';
         $this->db_name = getenv('MYSQL_DATABASE');
         $this->username = getenv('MYSQL_USER');
         $this->password = getenv('MYSQL_PASSWORD');
-        $this->is_postgres = false;
         
         // Validate required MySQL credentials
-        if (!$this->host || !$this->db_name || !$this->username || !$this->password) {
+        if (!$this->db_name || !$this->username || !$this->password) {
             $missing = [];
-            if (!$this->host) $missing[] = 'MYSQL_HOST';
             if (!$this->db_name) $missing[] = 'MYSQL_DATABASE';
             if (!$this->username) $missing[] = 'MYSQL_USER';
             if (!$this->password) $missing[] = 'MYSQL_PASSWORD';
@@ -44,85 +41,98 @@ class Database {
     public function getConnection() {
         $this->conn = null;
         try {
-            // MySQL connection ONLY
+            // MySQL connection with localhost support
             $dsn = "mysql:host={$this->host};port={$this->port};charset=utf8mb4";
-                
-                // First check if we can connect to MySQL without specifying a database
-                $tempConn = new PDO($dsn, $this->username, $this->password, [
+            
+            // First, connect to MySQL server without specifying database
+            $tempConn = new PDO($dsn, $this->username, $this->password, [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_TIMEOUT => 30
+            ]);
+            
+            // Set charset
+            $tempConn->exec("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci");
+            
+            // Check if database exists, create if not
+            $stmt = $tempConn->query("SHOW DATABASES LIKE '{$this->db_name}'");
+            if ($stmt->rowCount() === 0) {
+                $tempConn->exec("CREATE DATABASE IF NOT EXISTS `{$this->db_name}` 
+                    CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+                error_log("Database '{$this->db_name}' created successfully");
+            }
+            
+            // Now connect to the specific database
+            $this->conn = new PDO(
+                $dsn . ";dbname={$this->db_name}",
+                $this->username,
+                $this->password,
+                [
                     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                    PDO::ATTR_TIMEOUT => 300
-                ]);
-                
-                // Set charset using exec (more compatible across PHP versions)
-                $tempConn->exec("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci");
-                
-                // Check if database exists
-                $stmt = $tempConn->query("SHOW DATABASES LIKE '{$this->db_name}'");
-                if ($stmt->rowCount() === 0) {
-                    // Create the database with proper charset
-                    $tempConn->exec("CREATE DATABASE IF NOT EXISTS {$this->db_name} 
-                        CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
-                    error_log("Database {$this->db_name} created successfully");
-                }
-                
-                // Connect to the specific database
-                $this->conn = new PDO(
-                    $dsn . ";dbname={$this->db_name}",
-                    $this->username,
-                    $this->password,
-                    [
-                        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                        PDO::ATTR_TIMEOUT => 300
-                    ]
-                );
-                $this->conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-                
-                // Ensure UTF-8 charset is used for the connection
-                $this->conn->exec("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci");
-                $this->conn->exec("SET CHARACTER SET utf8mb4");
-                
-                // Check if tables exist, create them if not
-                $stmt = $this->conn->query("SHOW TABLES LIKE 'users'");
-                if ($stmt->rowCount() === 0) {
-                    $this->setupDatabase();
-                }
+                    PDO::ATTR_TIMEOUT => 30,
+                    PDO::ATTR_PERSISTENT => false
+                ]
+            );
+            
+            // Set connection charset
+            $this->conn->exec("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci");
+            $this->conn->exec("SET CHARACTER SET utf8mb4");
+            
+            // Check if tables exist, create them if not
+            $stmt = $this->conn->query("SHOW TABLES LIKE 'users'");
+            if ($stmt->rowCount() === 0) {
+                $this->setupDatabase();
+            }
             
             return $this->conn;
         } catch(PDOException $e) {
+            // Log the actual error
+            error_log("Database connection failed: " . $e->getMessage());
+            
+            // Return user-friendly error
             header('Content-Type: application/json; charset=UTF-8');
             echo json_encode([
                 "error" => "Database connection failed", 
+                "message" => "Cannot connect to MySQL database. Please check your database credentials in .env file.",
                 "details" => $e->getMessage(),
-                "code" => $e->getCode()
+                "host" => $this->host,
+                "port" => $this->port,
+                "database" => $this->db_name,
+                "user" => $this->username
             ]);
             exit;
         }
     }
     
     private function setupDatabase() {
-        // MySQL setup file only
+        // MySQL schema setup from SQL file
         $sqlFile = __DIR__ . '/../../database_schema.sql';
         
         if (file_exists($sqlFile)) {
             try {
                 $sql = file_get_contents($sqlFile);
                 
-                // For MySQL, split by semicolons
+                // Split SQL statements by semicolons
                 $statements = array_filter(array_map('trim', explode(';', $sql)));
                 
                 foreach ($statements as $statement) {
+                    // Skip empty statements and comments
                     if (!empty($statement) && !preg_match('/^(USE |--)/i', $statement)) {
-                        $this->conn->exec($statement);
+                        try {
+                            $this->conn->exec($statement);
+                        } catch (PDOException $e) {
+                            // Log but continue - some statements might fail if tables already exist
+                            error_log("SQL Statement warning: " . $e->getMessage());
+                        }
                     }
                 }
-                error_log("MySQL database tables created successfully");
+                error_log("Database tables created/updated successfully");
             } catch (PDOException $e) {
                 error_log("Error setting up database: " . $e->getMessage());
                 throw $e;
             }
         } else {
             error_log("SQL setup file not found: {$sqlFile}");
-            throw new Exception("MySQL setup file not found");
+            throw new Exception("Database schema file not found");
         }
     }
 }
